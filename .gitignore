@@ -9,3 +9,4 @@ __pycache__/
 /work/
 *.pt
 work_yolo/
+*_openvino_model/

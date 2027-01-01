@@ -32,6 +32,8 @@ def build_parser() -> argparse.ArgumentParser:
     a.add_argument("--use-yolo", action="store_true",
                    help="YOLO 선수추적 dwell 게이트로 후보 검증(ultralytics 필요)")
     a.add_argument("--yolo-fps", type=int, default=6)
+    a.add_argument("--yolo-backend", choices=["auto", "torch"], default="auto",
+                   help="auto=openvino가 설치된 CPU에서는 OpenVINO로 가속, torch=PyTorch 고정")
     # 기본값은 샘플 경기 영상의 정답 스윕 최적점(k=0.8, dwell_min=2.0):
     # 게이트 OR min_keep으로 Recall 87% 유지 + 초단타 포인트 회복.
     a.add_argument("--yolo-k", type=float, default=0.8,
@@ -99,8 +101,7 @@ def cmd_analyze(ns) -> int:
         from . import yolo_track, pointsm
         print("[2.5/3] YOLO 선수추적 중(전체영상 연속, 시간 걸림)...")
         ytimes, yspeeds = yolo_track.track_speed_continuous(
-            ns.video, fps=ns.yolo_fps,
-            work_dir=os.path.join(ns.work, "yolo"))
+            ns.video, fps=ns.yolo_fps, backend=ns.yolo_backend)
         dwells = pointsm.find_dwells(ytimes, yspeeds,
                                      k=ns.yolo_k, dwell_min=ns.dwell_min)
         before = len(segs)
