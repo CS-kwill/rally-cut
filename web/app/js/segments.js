@@ -67,3 +67,38 @@ export function writeCutsCsv(segments) {
   });
   return lines.join('\r\n') + '\r\n'; // csv.writer 기본 개행과 동일
 }
+
+// timecode.parse_tc 포팅 — "HH:MM:SS.mmm", "MM:SS", 초 숫자
+export function parseTc(text) {
+  const parts = String(text).trim().split(':').map(Number);
+  if (!parts.length || parts.length > 3 || parts.some((v) => !Number.isFinite(v))) {
+    throw new Error('시각 형식 오류: ' + text);
+  }
+  return parts.reduce((acc, v) => acc * 60 + v, 0);
+}
+
+// 구간 목록 불러오기: cuts.csv(CLI·이 앱), 또는 segments가 든 JSON(web/cutpoint 내보내기)
+export function readCuts(text) {
+  const body = text.replace(/^\uFEFF/, '').trim();
+  let segs;
+  if (body.startsWith('{')) {
+    segs = (JSON.parse(body).segments || []).map((s) => (
+      { start: Number(s.start), end: Number(s.end), keep: true }));
+  } else {
+    const [head, ...rows] = body.split(/\r?\n/).filter((l) => l.trim());
+    const cols = (head || '').split(',').map((c) => c.trim());
+    const at = Object.fromEntries(['start', 'end', 'keep'].map((c) => [c, cols.indexOf(c)]));
+    if (Object.values(at).some((i) => i < 0)) throw new Error('start,end,keep 열이 없습니다');
+    segs = rows.map((r) => {
+      const c = r.split(',');
+      return {
+        start: parseTc(c[at.start]),
+        end: parseTc(c[at.end]),
+        keep: ['Y', 'YES', '1', 'TRUE'].includes((c[at.keep] || '').trim().toUpperCase()),
+      };
+    });
+  }
+  if (!segs.length) throw new Error('구간이 없습니다');
+  if (segs.some((s) => !(s.end > s.start))) throw new Error('끝이 시작보다 빠른 구간이 있습니다');
+  return segs.sort((a, b) => a.start - b.start);
+}

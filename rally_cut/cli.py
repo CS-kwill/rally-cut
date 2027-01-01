@@ -1,4 +1,4 @@
-"""rally-cut 명령줄 인터페이스: analyze / render."""
+"""rally-cut 명령줄 인터페이스: analyze / render / eval."""
 import argparse
 import os
 import sys
@@ -32,6 +32,8 @@ def build_parser() -> argparse.ArgumentParser:
     a.add_argument("--use-yolo", action="store_true",
                    help="YOLO 선수추적 dwell 게이트로 후보 검증(ultralytics 필요)")
     a.add_argument("--yolo-fps", type=int, default=6)
+    a.add_argument("--yolo-backend", choices=["auto", "torch"], default="auto",
+                   help="auto=openvino가 설치된 CPU에서는 OpenVINO로 가속, torch=PyTorch 고정")
     # 기본값은 샘플 경기 영상의 정답 스윕 최적점(k=0.8, dwell_min=2.0):
     # 게이트 OR min_keep으로 Recall 87% 유지 + 초단타 포인트 회복.
     a.add_argument("--yolo-k", type=float, default=0.8,
@@ -80,6 +82,12 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--height", type=int, default=720)
     r.add_argument("--crf", type=int, default=23)
 
+    e = sub.add_parser("eval", help="cuts.csv를 정답 구간과 대조해 채점")
+    e.add_argument("cuts")
+    e.add_argument("groundtruth", help="정답 JSON (web/cutpoint 내보내기 또는 groups 형식)")
+    e.add_argument("--slack", type=float, default=0.5,
+                   help="포인트 앞뒤가 이 초 이내로 잘린 것은 온전한 것으로 봄")
+
     return p
 
 
@@ -99,8 +107,7 @@ def cmd_analyze(ns) -> int:
         from . import yolo_track, pointsm
         print("[2.5/3] YOLO 선수추적 중(전체영상 연속, 시간 걸림)...")
         ytimes, yspeeds = yolo_track.track_speed_continuous(
-            ns.video, fps=ns.yolo_fps,
-            work_dir=os.path.join(ns.work, "yolo"))
+            ns.video, fps=ns.yolo_fps, backend=ns.yolo_backend)
         dwells = pointsm.find_dwells(ytimes, yspeeds,
                                      k=ns.yolo_k, dwell_min=ns.dwell_min)
         before = len(segs)
@@ -173,12 +180,29 @@ def cmd_render(ns) -> int:
     return 0
 
 
+def cmd_eval(ns) -> int:
+    from . import eval as eval_mod
+    gt = eval_mod.load_groundtruth(ns.groundtruth)
+    kept = [(r.start, r.end) for r in cutlist.read_cutlist(ns.cuts) if r.keep]
+    m = eval_mod.evaluate_cuts(kept, gt)
+    c = eval_mod.coverage_report(kept, gt, slack=ns.slack)
+    iou = eval_mod.timeline_iou(kept, [p for g in gt.groups for p in g])
+    print(f"포인트 {c['n_points']}개: 온전 {c['complete']} / 일부 잘림 {c['truncated']}"
+          f" / 누락 {c['missed']}")
+    print(f"잘려 나간 포인트 시간 {c['lost_s']:.1f}s, 남은 죽은 시간 {c['dead_s']:.1f}s")
+    print(f"Recall {m['recall']:.1%}  Precision {m['precision']:.1%}  F1 {m['f1']:.1%}"
+          f"  IoU {iou:.1%}  제거율 {m['removed']:.1%}")
+    return 0
+
+
 def main(argv=None) -> int:
     ns = build_parser().parse_args(argv)
     if ns.command == "analyze":
         return cmd_analyze(ns)
     if ns.command == "render":
         return cmd_render(ns)
+    if ns.command == "eval":
+        return cmd_eval(ns)
     return 1
 
 

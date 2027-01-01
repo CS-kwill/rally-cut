@@ -6,6 +6,8 @@
   "groups": [[[s,e]], [[s,e],[s,e]]],    # 포인트 그룹(그룹 중 하나라도 50%+ 커버=회수)
   "nonpoints": [[s,e], ...]              # 명시적 비포인트(공 튀기기 등)
 }
+web/cutpoint이 내보내는 {"dur": .., "segments": [{"start":..,"end":..}, ..]}도 읽는다
+(구간 하나 = 그룹 하나).
 """
 import json
 from dataclasses import dataclass
@@ -24,6 +26,12 @@ class GroundTruth:
 def load_groundtruth(path: str) -> GroundTruth:
     with open(path, encoding="utf-8") as f:
         raw = json.load(f)
+    if "segments" in raw:
+        return GroundTruth(
+            total=float(raw["dur"]),
+            groups=[[(float(s["start"]), float(s["end"]))] for s in raw["segments"]],
+            nonpoints=[],
+        )
     return GroundTruth(
         total=float(raw["total"]),
         groups=[[(float(s), float(e)) for s, e in g] for g in raw["groups"]],
@@ -70,6 +78,34 @@ def evaluate_cuts(kept: List[Span], gt: GroundTruth) -> Dict[str, float]:
         "removed": 1.0 - kept_dur / gt.total if gt.total else 0.0,
         "nonpoint_fp": np_fp,
         "n_kept": len(kept),
+    }
+
+
+def coverage_report(kept: List[Span], gt: GroundTruth, slack: float = 0.5) -> Dict[str, float]:
+    """포인트가 통째로 남았는지, 죽은 시간이 얼마나 남았는지.
+
+    evaluate_cuts의 recall은 절반만 남아도 회수로 치므로, 앞뒤가 잘린 포인트를 못 잡는다.
+    - complete: 앞뒤 잘림이 각각 slack초 이하인 포인트 수 (정답 컷의 안전 여유 허용)
+    - truncated: 일부만 남은 포인트 수, missed: 전혀 남지 않은 포인트 수
+    - lost_s: 잘려 나간 포인트 시간, dead_s: 남아 있는 포인트 밖 시간
+    """
+    kept = _merge(list(kept))
+    points = [p for g in gt.groups for p in g]
+    complete = missed = 0
+    for s, e in points:
+        if any(ks <= s + slack and ke >= e - slack for ks, ke in kept):
+            complete += 1
+        elif not any(_ovl((s, e), k) > 0 for k in kept):
+            missed += 1
+    merged = _merge(points)
+    inter = sum(_ovl(p, k) for p in merged for k in kept)
+    return {
+        "n_points": len(points),
+        "complete": complete,
+        "truncated": len(points) - complete - missed,
+        "missed": missed,
+        "lost_s": sum(e - s for s, e in merged) - inter,
+        "dead_s": sum(e - s for s, e in kept) - inter,
     }
 
 

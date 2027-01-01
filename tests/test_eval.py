@@ -62,3 +62,38 @@ def test_timeline_iou():
 def test_timeline_iou_disjoint_and_empty():
     assert timeline_iou([(0, 1)], [(2, 3)]) == 0.0
     assert timeline_iou([], [(2, 3)]) == 0.0
+
+
+def test_load_groundtruth_cutpoint_format(tmp_path):
+    import json
+    from rally_cut.eval import load_groundtruth
+    p = tmp_path / "gt.json"
+    p.write_text(json.dumps({"video": "x", "dur": 60.0,
+                             "segments": [{"start": 1, "end": 5}, {"start": 10, "end": 20}]}))
+    gt = load_groundtruth(str(p))
+    assert gt.total == 60.0
+    assert gt.groups == [[(1.0, 5.0)], [(10.0, 20.0)]]
+
+
+def test_coverage_report_counts_truncation_that_recall_hides():
+    from rally_cut.eval import GroundTruth, coverage_report, evaluate_cuts
+    gt = GroundTruth(total=100.0, nonpoints=[],
+                     groups=[[(10.0, 20.0)], [(30.0, 40.0)], [(60.0, 70.0)]])
+    kept = [(9.0, 21.0), (30.4, 37.0)]  # 온전 / 끝 3초 잘림 / 누락
+    c = coverage_report(kept, gt)
+    assert (c["complete"], c["truncated"], c["missed"]) == (1, 1, 1)
+    assert abs(c["dead_s"] - 2.0) < 1e-9
+    assert abs(c["lost_s"] - 13.4) < 1e-9
+    assert evaluate_cuts(kept, gt)["recall"] == 2 / 3
+
+
+def test_cli_eval_prints_report(tmp_path, capsys):
+    import json
+    from rally_cut.cli import main
+    from rally_cut.cutlist import write_cutlist
+    from rally_cut.segments import Segment
+    cuts, gt = tmp_path / "cuts.csv", tmp_path / "gt.json"
+    write_cutlist(str(cuts), [Segment(9, 21), Segment(50, 52)], min_keep_duration=8)
+    gt.write_text(json.dumps({"dur": 60, "segments": [{"start": 10, "end": 20}]}))
+    assert main(["eval", str(cuts), str(gt)]) == 0
+    assert "온전 1" in capsys.readouterr().out

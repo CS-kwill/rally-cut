@@ -67,15 +67,47 @@ def test_centroids_to_speed_all_nan_returns_zeros():
     assert sp.shape == (2,) and np.all(sp == 0)
 
 
-def test_build_fps_cmd():
-    from rally_cut.yolo_track import build_fps_cmd
-    cmd = build_fps_cmd("in.mp4", "out.mp4", fps=3)
+def test_build_frames_cmd():
+    from rally_cut.yolo_track import build_frames_cmd
+    cmd = build_frames_cmd("in.mp4", fps=3, imgsz=640)
     joined = " ".join(cmd)
-    assert cmd[0] == "ffmpeg"
-    assert "in.mp4" in cmd and "out.mp4" in cmd
-    assert "fps=3" in joined
+    assert cmd[0] == "ffmpeg" and "in.mp4" in cmd
+    assert "fps=3" in joined and "scale=640:640" in joined
     assert "-an" in cmd
     assert "-ss" not in cmd and "-t" not in cmd  # 전체 영상
+
+
+def test_read_ppm_returns_bgr_then_none():
+    import io
+    from rally_cut.yolo_track import read_ppm
+    # 10(개행 바이트)이 픽셀 값으로 와도 헤더로 오인하지 않아야 한다
+    stream = io.BytesIO(b"P6\n2 1\n255\n" + bytes([1, 2, 3, 10, 10, 10]))
+    frame = read_ppm(stream)
+    assert frame.tolist() == [[[3, 2, 1], [10, 10, 10]]]
+    assert read_ppm(stream) is None
+
+
+def test_iter_frames_count_and_size(tmp_path):
+    import subprocess
+    from rally_cut.yolo_track import iter_frames
+    src = tmp_path / "syn.mp4"
+    subprocess.run(
+        ["ffmpeg", "-y", "-f", "lavfi", "-i", "testsrc=s=1280x720:d=2:r=12",
+         "-c:v", "libx264", "-pix_fmt", "yuv420p", str(src)],
+        check=True, capture_output=True,
+    )
+    frames = list(iter_frames(str(src), fps=3, imgsz=640))
+    assert len(frames) == 6
+    assert all(f.shape == (360, 640, 3) for f in frames)
+
+
+def test_iter_frames_bad_input_raises(tmp_path):
+    import pytest
+    from rally_cut.yolo_track import iter_frames
+    bad = tmp_path / "bad.mp4"
+    bad.write_bytes(b"not a video")
+    with pytest.raises(RuntimeError, match="ffmpeg"):
+        list(iter_frames(str(bad)))
 
 
 def test_track_speed_continuous_runs_and_shapes(tmp_path):
@@ -88,8 +120,7 @@ def test_track_speed_continuous_runs_and_shapes(tmp_path):
          "-c:v", "libx264", "-pix_fmt", "yuv420p", str(src)],
         check=True, capture_output=True,
     )
-    times, speeds = track_speed_continuous(str(src), fps=3,
-                                           work_dir=str(tmp_path / "yw"))
+    times, speeds = track_speed_continuous(str(src), fps=3)
     assert len(times) == len(speeds)
     assert len(times) >= 1
     assert np.all(speeds == 0)

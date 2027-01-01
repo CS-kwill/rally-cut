@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>rally-cut V0.5</title>
+<title>rally-cut V0.6</title>
 <style>
   :root { color-scheme: light dark; }
   * { box-sizing: border-box; }
@@ -19,6 +19,10 @@
            border: 1px solid #8886; background: #2563eb; color: #fff; }
   button:disabled { opacity: .4; }
   button.aux { background: #6b7280; }
+  label.aux { font-size: 16px; padding: 10px 16px; border-radius: 10px; cursor: pointer;
+              border: 1px solid #8886; background: #6b7280; color: #fff; }
+  label.aux:focus-within { outline: 2px solid #2563eb; outline-offset: 2px; }
+  label.aux input { position: absolute; width: 1px; height: 1px; opacity: 0; }
   input[type=file] { font-size: 14px; max-width: 100%; }
   #status { font-size: 14px; opacity: .85; min-height: 1.3em; margin: 6px 0; }
   #summary { font-size: 14px; font-weight: 600; margin: 6px 0; }
@@ -37,25 +41,31 @@
 <script src="https://cdn.jsdelivr.net/npm/mp4box@0.5.2/dist/mp4box.all.min.js"></script>
 </head>
 <body>
-<h1>rally-cut <small>V0.5 — 분석·검수 (컷 출력은 다음 버전)</small></h1>
+<h1>rally-cut <small>V0.6 — 분석·검수·컷 영상</small></h1>
 
 <input id="file" type="file" accept="video/*,audio/*">
 <video id="video" controls playsinline hidden></video>
 
 <div class="row">
   <button id="analyze" disabled>분석</button>
+  <label id="loadBtn" class="aux" hidden>구간 불러오기<input id="load" type="file" accept=".csv,.json,text/csv,application/json"></label>
   <span id="summary"></span>
 </div>
 <div id="status"></div>
 
 <ul id="list"></ul>
 
+<div id="cutBar" class="row" hidden>
+  <button id="cut">컷 영상 만들기</button>
+  <button id="cutSave" class="aux" hidden>영상 저장</button>
+  <button id="cutShare" class="aux" hidden>영상 공유</button>
+</div>
 <div id="exportBar" class="row" hidden>
   <button id="dl" class="aux">cuts.csv 다운로드</button>
   <button id="share" class="aux">공유</button>
   <button id="copy" class="aux">복사</button>
 </div>
 
-<script type="module" src="js/main.js?v=2"></script>
+<script type="module" src="js/main.js?v=3"></script>
 </body>
 </html>

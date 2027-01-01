@@ -3,3 +3,5 @@ scipy>=1.7
 pytest>=7
 opencv-python>=4.5
 ultralytics>=8.4
+matplotlib>=3.5
+openvino>=2023.0
